@@ -11,6 +11,7 @@ services:
       - APNS_FALLBACK_ENVIRONMENT_ENABLED
       - APNS_TOKEN_KEY_PATH=/key/artemis-apns.p8
       - GOOGLE_APPLICATION_CREDENTIALS=/firebase.json
+      - FIREBASE_ANDROID_PRIORITY
     volumes:
       - ${APNS_KEY_PATH}:/key/artemis-apns.p8
       - ${GOOGLE_APPLICATION_CREDENTIALS_JSON}:/firebase.json

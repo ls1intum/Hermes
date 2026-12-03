@@ -57,6 +57,13 @@ All of these can also be set via environment variables (e.g. `apns.alert-priorit
 - `apns.expiration-days` - how long APNs retries delivery to an offline device (default 7)
 - `apns.alert-priority` - delivery priority of visible notifications, `10` (immediately) or `5` (may be delayed to save power; default 5). Background notifications always use 5.
 
+### Optional Firebase settings
+
+Like the APNs settings, this can also be set via an environment variable (`firebase.android-priority` -> `FIREBASE_ANDROID_PRIORITY`, passed through by `docker-compose.yml`):
+- `firebase.android-priority` - delivery priority on Android, `high` (FCM attempts immediate delivery, also waking the device from Doze; default) or `normal` (may be delayed until the device leaves Doze). FCM may deprioritise high-priority messages of an app instance that do not result in a visible notification.
+
+Before this setting existed, Hermes sent every Android notification with FCM's default priority for data messages, `normal`. To keep that behaviour, set `FIREBASE_ANDROID_PRIORITY=normal`.
+
 ### Metrics
 
 Queue depth and active workers per provider (`executor_queued_tasks`, `executor_active_threads`) as well as the number of requests answered with 503 because the queue was full (`hermes_send_rejected_total`) or the response timeout fired (`hermes_send_timeouts_total`) are exposed in Prometheus format at `/actuator/prometheus` on the **management port 8081**. That port is not published by `docker-compose.yml`, so it is not reachable through the public relay port; change it with `MANAGEMENT_SERVER_PORT` (the relay does not start if the port is already in use; this matters for host networking only), and scrape it from the Docker network (e.g. a Prometheus container in the same compose network) or publish it to localhost only (`127.0.0.1:8081:8081`).
