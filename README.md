@@ -52,10 +52,10 @@ Builds of `main` are published as `latest`, as `main` and, since the `sha-` tag 
 
 ### Optional APNs settings
 
-All of these can also be set via environment variables (e.g. `apns.alert-priority` -> `APNS_ALERT_PRIORITY`); defaults are in `hermes/src/main/resources/application.properties`:
+All of these can also be set via environment variables (e.g. `apns.alert-priority` -> `APNS_ALERT_PRIORITY`, which `docker-compose.yml` passes through); defaults are in `hermes/src/main/resources/application.properties`:
 - `apns.topic` - the app's bundle identifier (default `de.tum.cit.ase.artemis`)
 - `apns.expiration-days` - how long APNs retries delivery to an offline device (default 7)
-- `apns.alert-priority` - delivery priority of visible notifications, `10` (immediately) or `5` (may be delayed to save power; default 5). Background notifications always use 5.
+- `apns.alert-priority` - delivery priority of visible notifications, `10` (immediately) or `5` (may be delayed to save power); default 10. Background notifications always use 5.
 
 ### Optional Firebase settings
 
