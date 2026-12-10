@@ -52,10 +52,17 @@ Builds of `main` are published as `latest`, as `main` and, since the `sha-` tag 
 
 ### Optional APNs settings
 
-All of these can also be set via environment variables (e.g. `apns.alert-priority` -> `APNS_ALERT_PRIORITY`); defaults are in `hermes/src/main/resources/application.properties`:
+All of these can also be set via environment variables (e.g. `apns.alert-priority` -> `APNS_ALERT_PRIORITY`, which `docker-compose.yml` passes through); defaults are in `hermes/src/main/resources/application.properties`:
 - `apns.topic` - the app's bundle identifier (default `de.tum.cit.ase.artemis`)
 - `apns.expiration-days` - how long APNs retries delivery to an offline device (default 7)
-- `apns.alert-priority` - delivery priority of visible notifications, `10` (immediately) or `5` (may be delayed to save power; default 5). Background notifications always use 5.
+- `apns.alert-priority` - delivery priority of visible notifications, `10` (immediately) or `5` (may be delayed to save power); default 10. Background notifications always use 5.
+
+### Optional Firebase settings
+
+Like the APNs settings, this can also be set via an environment variable (`firebase.android-priority` -> `FIREBASE_ANDROID_PRIORITY`, passed through by `docker-compose.yml`):
+- `firebase.android-priority` - delivery priority on Android, `high` (FCM attempts immediate delivery, also waking the device from Doze; default) or `normal` (may be delayed until the device leaves Doze). FCM may deprioritise high-priority messages of an app instance that do not result in a visible notification.
+
+Before this setting existed, Hermes sent every Android notification with FCM's default priority for data messages, `normal`. To keep that behaviour, set `FIREBASE_ANDROID_PRIORITY=normal`.
 
 ### Metrics
 

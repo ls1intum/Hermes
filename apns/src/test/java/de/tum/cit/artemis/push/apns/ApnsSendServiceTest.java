@@ -209,6 +209,7 @@ class ApnsSendServiceTest {
         assertThat(service.isHealthy()).isTrue();
         assertThat(header("apns-topic")).isEqualTo(EXPECTED_TOPIC);
         assertThat(header("apns-push-type")).isEqualToIgnoringCase("alert");
+        assertThat(header("apns-priority")).isEqualTo("10");
         assertThat(handlerFactory.lastPayload)
                 .contains("\"iv\":\"iv-123\"")
                 .contains("\"payload\":\"cipher-abc\"")
@@ -224,6 +225,7 @@ class ApnsSendServiceTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(header("apns-push-type")).isEqualToIgnoringCase("background");
+        assertThat(header("apns-priority")).isEqualTo("5");
         assertThat(handlerFactory.lastPayload)
                 .contains("\"iv\":\"iv-9\"")
                 .contains("\"payload\":\"cipher-9\"")
@@ -322,7 +324,7 @@ class ApnsSendServiceTest {
 
         assertThat(ReflectionTestUtils.getField(service, "topic")).isEqualTo("de.tum.cit.ase.artemis");
         assertThat(ReflectionTestUtils.getField(service, "expirationDays")).isEqualTo(7);
-        assertThat(ReflectionTestUtils.getField(service, "alertPriority")).isEqualTo(5);
+        assertThat(ReflectionTestUtils.getField(service, "alertPriority")).isEqualTo(10);
     }
 
     @Test
