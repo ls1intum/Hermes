@@ -17,6 +17,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -82,17 +83,23 @@ class FirebaseSendServiceTest {
     @Test
     void sendsEveryMessageWithHighAndroidPriorityByDefault() {
         RecordingTransport transport = RecordingTransport.respondingWith(200, FCM_SUCCESS_BODY);
-        FirebaseSendService service = serviceWith(transport);
+        FirebaseSendService unconfiguredService = serviceWith(transport);
 
-        ResponseEntity<Void> response = service.doSend(requests(2));
+        // A Spring context without firebase.android-priority: the @Value default is injected and init() resolves it,
+        // exactly as on startup. The context calls shutdown() when it closes.
+        new ApplicationContextRunner()
+                .withBean(FirebaseSendService.class, () -> unconfiguredService)
+                .run(context -> {
+                    ResponseEntity<Void> response = context.getBean(FirebaseSendService.class).doSend(requests(2));
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(transport.bodies).hasSize(2);
-        assertThat(transport.bodies).allSatisfy(body -> assertThat(body)
-                .contains("\"priority\":\"high\"")
-                .contains("iv-")
-                .contains("cipher-")
-                .doesNotContain("\"notification\""));
+                    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+                    assertThat(transport.bodies).hasSize(2);
+                    assertThat(transport.bodies).allSatisfy(body -> assertThat(body)
+                            .contains("\"priority\":\"high\"")
+                            .contains("iv-")
+                            .contains("cipher-")
+                            .doesNotContain("\"notification\""));
+                });
     }
 
     @ParameterizedTest
