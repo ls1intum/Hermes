@@ -57,6 +57,8 @@ All of these can also be set via environment variables (e.g. `apns.alert-priorit
 - `apns.expiration-days` - how long APNs retries delivery to an offline device (default 7)
 - `apns.alert-priority` - delivery priority of visible notifications, `10` (immediately) or `5` (may be delayed to save power); default 10. Background notifications always use 5.
 
+Before Hermes defaulted to 10, visible iOS notifications were sent with priority 5. To keep that behaviour, set `APNS_ALERT_PRIORITY=5`.
+
 ### Optional Firebase settings
 
 Like the APNs settings, this can also be set via an environment variable (`firebase.android-priority` -> `FIREBASE_ANDROID_PRIORITY`, passed through by `docker-compose.yml`):

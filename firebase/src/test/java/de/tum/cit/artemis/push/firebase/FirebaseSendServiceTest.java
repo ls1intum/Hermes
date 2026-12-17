@@ -18,6 +18,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -86,8 +87,14 @@ class FirebaseSendServiceTest {
         FirebaseSendService unconfiguredService = serviceWith(transport);
 
         // A Spring context without firebase.android-priority: the @Value default is injected and init() resolves it,
-        // exactly as on startup. The context calls shutdown() when it closes.
+        // exactly as on startup. The context calls shutdown() when it closes. The system environment and properties
+        // are removed, so an exported FIREBASE_ANDROID_PRIORITY on the build machine cannot override the default.
         new ApplicationContextRunner()
+                .withInitializer(context -> {
+                    var propertySources = context.getEnvironment().getPropertySources();
+                    propertySources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+                    propertySources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+                })
                 .withBean(FirebaseSendService.class, () -> unconfiguredService)
                 .run(context -> {
                     ResponseEntity<Void> response = context.getBean(FirebaseSendService.class).doSend(requests(2));
