@@ -4,10 +4,16 @@ import de.tum.cit.artemis.push.apns.ApnsSendService;
 import de.tum.cit.artemis.push.common.NotificationRequest;
 import de.tum.cit.artemis.push.common.PushNotificationApiType;
 import de.tum.cit.artemis.push.firebase.FirebaseSendService;
+import jakarta.servlet.ServletInputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.multipart.MultipartResolver;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,6 +25,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.context.request.async.DeferredResult;
 
+import java.io.BufferedReader;
+import java.io.UnsupportedEncodingException;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,6 +38,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -45,6 +54,9 @@ class RelayApplicationSmokeTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private ApplicationContext applicationContext;
 
     @MockitoBean
     private ApnsSendService apnsSendService;
@@ -161,20 +173,65 @@ class RelayApplicationSmokeTest {
         verifyNoInteractions(apnsSendService);
     }
 
+    // One malformed entry (e.g. a token a user registered with Artemis, which does not validate it) must not stop the
+    // other recipients of the same batch from being notified; previously FCM failed only that one message.
     @Test
-    void sendFirebaseRejectsInvalidBatchEntriesWithBadRequest() throws Exception {
+    void sendFirebaseDropsInvalidEntriesAndStillRelaysTheValidOnes() throws Exception {
+        when(firebaseSendService.send(anyList())).thenReturn(deferred(HttpStatus.OK));
         String body = """
                 {"notificationRequest":[
-                  {"initializationVector":"iv1","payloadCipherText":"c1","token":"t1"},
-                  {"initializationVector":"iv2","payloadCipherText":"c2","token":""}
-                ]}""";
+                  {"initializationVector":"iv1","payloadCipherText":"c1","token":"good1"},
+                  {"initializationVector":"iv2","payloadCipherText":"c2","token":""},
+                  {"initializationVector":"iv3","payloadCipherText":"c3","token":"bad token/with?chars"},
+                  {"initializationVector":"iv4","payloadCipherText":"c4","token":"%s"},
+                  {"initializationVector":"iv5","payloadCipherText":"%s","token":"oversizedPayload"},
+                  {"initializationVector":"%s","payloadCipherText":"c6","token":"oversizedIv"},
+                  {"payloadCipherText":"c7","token":"missingIv"},
+                  null,
+                  {"initializationVector":"iv8","payloadCipherText":"c8","token":"good2"}
+                ]}""".formatted("a".repeat(513), "a".repeat(4097), "a".repeat(129));
 
-        mockMvc.perform(post("/api/push_notification/send_firebase")
+        MvcResult mvcResult = mockMvc.perform(post("/api/push_notification/send_firebase")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
+                .andReturn();
+        mockMvc.perform(asyncDispatch(mvcResult))
+                .andExpect(status().isOk());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<NotificationRequest>> captor = ArgumentCaptor.forClass(List.class);
+        verify(firebaseSendService).send(captor.capture());
+        assertThat(captor.getValue()).extracting(NotificationRequest::token).containsExactly("good1", "good2");
+    }
+
+    @Test
+    void sendFirebaseRejectsABatchWithoutAnyValidEntryWithBadRequest() throws Exception {
+        String body = """
+                {"notificationRequest":[
+                  {"initializationVector":"iv1","payloadCipherText":"c1","token":""},
+                  {"initializationVector":"iv2","payloadCipherText":"c2","token":"bad token"}
+                ]}""";
+
+        MvcResult mvcResult = mockMvc.perform(post("/api/push_notification/send_firebase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andReturn();
+        mockMvc.perform(asyncDispatch(mvcResult))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(firebaseSendService);
+    }
+
+    @Test
+    void sendFirebaseAcceptsAnEmptyBatch() throws Exception {
+        when(firebaseSendService.send(anyList())).thenReturn(deferred(HttpStatus.OK));
+
+        MvcResult mvcResult = mockMvc.perform(post("/api/push_notification/send_firebase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"notificationRequest\":[]}"))
+                .andReturn();
+        mockMvc.perform(asyncDispatch(mvcResult))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -200,6 +257,137 @@ class RelayApplicationSmokeTest {
                 .andReturn();
         mockMvc.perform(asyncDispatch(mvcResult))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void sendApnsRejectsOversizedTokenWithBadRequest() throws Exception {
+        assertSendApnsRejected("iv", "cipher", "a".repeat(513));
+    }
+
+    @Test
+    void sendApnsRejectsOversizedInitializationVectorWithBadRequest() throws Exception {
+        assertSendApnsRejected("a".repeat(129), "cipher", "token");
+    }
+
+    @Test
+    void sendApnsRejectsOversizedPayloadWithBadRequest() throws Exception {
+        assertSendApnsRejected("iv", "a".repeat(4097), "token");
+    }
+
+    @Test
+    void sendApnsAcceptsFieldsExactlyAtTheSizeLimits() throws Exception {
+        when(apnsSendService.send(any())).thenReturn(deferred(HttpStatus.OK));
+
+        MvcResult mvcResult = mockMvc.perform(post("/api/push_notification/send_apns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(apnsBody("a".repeat(128), "a".repeat(4096), "a".repeat(512))))
+                .andReturn();
+        mockMvc.perform(asyncDispatch(mvcResult))
+                .andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc/def", "../3/device/x", "abc?x=1", "abc#frag", "ab cd", "abc\\n", "tok%65n", "tökén"})
+    void sendApnsRejectsTokensWithCharactersOutsideTheDeviceTokenAlphabet(String token) throws Exception {
+        assertSendApnsRejected("iv", "cipher", token);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0123456789abcdefABCDEF", "dQw4w9WgXcQ:APA91b-_Hx.yz", "device-token_1"})
+    void sendApnsAcceptsApnsAndFcmTokenFormats(String token) throws Exception {
+        when(apnsSendService.send(any())).thenReturn(deferred(HttpStatus.OK));
+
+        MvcResult mvcResult = mockMvc.perform(post("/api/push_notification/send_apns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(apnsBody("iv", "cipher", token)))
+                .andReturn();
+        mockMvc.perform(asyncDispatch(mvcResult))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void sendFirebaseRejectsMoreThan500EntriesWithBadRequest() throws Exception {
+        String entry = """
+                {"initializationVector":"iv","payloadCipherText":"c","token":"t"}""";
+        String body = "{\"notificationRequest\":[" + String.join(",", java.util.Collections.nCopies(501, entry)) + "]}";
+
+        mockMvc.perform(post("/api/push_notification/send_firebase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(firebaseSendService);
+    }
+
+    @Test
+    void requestBodiesAboveTheConfiguredLimitAreRejectedWith413() throws Exception {
+        // 5 MB of otherwise well-formed JSON, above the 4 MB default: it must be refused before it is read into memory.
+        String body = "{\"initializationVector\":\"iv\",\"payloadCipherText\":\"" + "a".repeat(5 * 1024 * 1024) + "\",\"token\":\"t\"}";
+
+        mockMvc.perform(post("/api/push_notification/send_apns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isContentTooLarge());
+
+        verifyNoInteractions(apnsSendService);
+    }
+
+    @Test
+    void requestSizeLimitAppliesBeforeAnyFilterReadsTheBody() throws Exception {
+        // Boot's form content filter reads the whole body of a PUT/PATCH/DELETE form request into a String. The size
+        // limit must therefore run first and refuse the request without ever touching the body stream.
+        BodyTouchTrackingRequest[] tracked = new BodyTouchTrackingRequest[1];
+
+        mockMvc.perform(put("/api/push_notification/alive")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .content("a=" + "b".repeat(5 * 1024 * 1024))
+                        .with(request -> tracked[0] = new BodyTouchTrackingRequest(request)))
+                .andExpect(status().isContentTooLarge());
+
+        assertThat(tracked[0].bodyTouched).as("the body stream must not be read before the size limit is enforced").isFalse();
+    }
+
+    @Test
+    void multipartParsingIsDisabled() {
+        assertThat(applicationContext.getBeansOfType(MultipartResolver.class)).isEmpty();
+    }
+
+    /** A request that records whether anything asked for its body stream or reader. */
+    private static final class BodyTouchTrackingRequest extends MockHttpServletRequest {
+
+        private boolean bodyTouched;
+
+        BodyTouchTrackingRequest(MockHttpServletRequest original) {
+            super(original.getServletContext(), original.getMethod(), original.getRequestURI());
+            setContentType(original.getContentType());
+            setContent(original.getContentAsByteArray());
+        }
+
+        @Override
+        public ServletInputStream getInputStream() {
+            bodyTouched = true;
+            return super.getInputStream();
+        }
+
+        @Override
+        public BufferedReader getReader() throws UnsupportedEncodingException {
+            bodyTouched = true;
+            return super.getReader();
+        }
+    }
+
+    private void assertSendApnsRejected(String initializationVector, String payloadCipherText, String token) throws Exception {
+        mockMvc.perform(post("/api/push_notification/send_apns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(apnsBody(initializationVector, payloadCipherText, token)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(apnsSendService);
+    }
+
+    private static String apnsBody(String initializationVector, String payloadCipherText, String token) {
+        return "{\"initializationVector\":\"%s\",\"payloadCipherText\":\"%s\",\"token\":\"%s\",\"apiType\":\"IOS_V2\"}"
+                .formatted(initializationVector, payloadCipherText, token);
     }
 
     /** Builds an already-completed DeferredResult, mirroring what the (now asynchronous) send services return. */
