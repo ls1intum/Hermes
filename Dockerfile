@@ -1,4 +1,4 @@
-FROM docker.io/library/eclipse-temurin:25-jdk AS builder
+FROM docker.io/library/eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS builder
 WORKDIR /build
 COPY . .
 RUN ./gradlew hermes:bootJar --no-daemon \
@@ -8,7 +8,7 @@ RUN ./gradlew hermes:bootJar --no-daemon \
 
 # The runtime uses Oracle JDK 25.0.5.1 until a Temurin 25 image with the same fixes is published.
 # The archive is pinned by version and verified against Oracle's published SHA-256 checksum.
-FROM docker.io/library/ubuntu:26.04 AS jdk
+FROM docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS jdk
 ARG TARGETARCH
 ARG JDK_VERSION=25.0.5.1
 ARG JDK_SHA256_AMD64=3d40d69461200594380ac84c17be6224539022028730cffe043ac70c41ffd1d5
@@ -39,7 +39,7 @@ RUN modules="$(/opt/java/jdk/bin/jdeps --ignore-missing-deps --multi-release 25 
         --strip-java-debug-attributes --no-man-pages --no-header-files --compress zip-6 \
         --output /opt/java/jre
 
-FROM docker.io/library/ubuntu:26.04
+FROM docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 # An unprivileged user for hardened setups. The image still starts as root by default, because existing deployments
 # mount key files that are only readable by root. To run unprivileged, make the mounted APNs signing key and Firebase
 # credentials readable by uid 10001 and start the container with `user: "10001:10001"` (see README).

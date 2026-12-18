@@ -29,6 +29,18 @@ jobs:
       VM_USERNAME: ${{ vars.VM_USERNAME }}
 
     steps:
+      # The inputs are only ever handed to the shell through environment variables (never expanded into the script),
+      # and the version must look like a Docker tag, so a crafted value cannot inject commands or extra Ansible
+      # variables.
+      - name: Validate inputs
+        env:
+          HERMES_VERSION: ${{ github.event.inputs.hermes_version }}
+        run: |
+          if ! [[ "$HERMES_VERSION" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::hermes_version must be a Docker tag (letters, digits, '_', '.', '-'; at most 128 characters)"
+            exit 1
+          fi
+
       - name: Setup SSH
         env:
           DEPLOYMENT_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
@@ -37,6 +49,10 @@ jobs:
           DEPLOYMENT_GATEWAY_PORT: ${{ vars.DEPLOYMENT_GATEWAY_PORT }}
           DEPLOYMENT_GATEWAY_PUBLIC_KEY: ${{ vars.DEPLOYMENT_GATEWAY_PUBLIC_KEY }}
           DEPLOYMENT_GATEWAY_USER: ${{ vars.DEPLOYMENT_GATEWAY_USER }}
+          # Optional: the target VM's host key as a known_hosts line (output of `ssh-keyscan -t ed25519 <host>`).
+          # When set, the VM's identity is verified on every run. Without it the key is trusted on first use, which
+          # on an ephemeral runner means it is never verified.
+          VM_HOST_PUBLIC_KEY: ${{ vars.VM_HOST_PUBLIC_KEY }}
         run: |
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
@@ -52,6 +68,14 @@ jobs:
           # Trust the gateway host key to avoid interactive verification
           echo "$DEPLOYMENT_GATEWAY_PUBLIC_KEY" >> ~/.ssh/known_hosts
 
+          if [ -n "$VM_HOST_PUBLIC_KEY" ]; then
+            echo "$VM_HOST_PUBLIC_KEY" >> ~/.ssh/known_hosts
+            VM_STRICT_HOST_KEY_CHECKING=yes
+          else
+            echo "::warning::vars.VM_HOST_PUBLIC_KEY is not set; the target VM's host key is trusted on first use"
+            VM_STRICT_HOST_KEY_CHECKING=accept-new
+          fi
+
           # Route connections to the target VM through the SSH gateway
           cat > ~/.ssh/config <<EOF
           Host gateway
@@ -65,17 +89,17 @@ jobs:
             User $VM_USERNAME
             IdentityFile ~/.ssh/id_ed25519
             ProxyJump gateway
-            StrictHostKeyChecking accept-new
+            StrictHostKeyChecking $VM_STRICT_HOST_KEY_CHECKING
           EOF
           chmod 600 ~/.ssh/config
 
       - name: Checkout Artemis-Ansible repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 'ls1intum/artemis-ansible'
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.15'
 
@@ -87,16 +111,19 @@ jobs:
           ansible-galaxy install -r ~/.ansible/collections/ansible_collections/ls1intum/artemis/requirements.yml
 
       - name: Deploy Hermes
+        env:
+          ENVIRONMENT_NAME: ${{ github.event.inputs.environment_name }}
+          HERMES_VERSION: ${{ github.event.inputs.hermes_version }}
         run: |
           # Select the playbook for the chosen environment
-          if [ "${{ github.event.inputs.environment_name }}" = "production" ]; then
+          if [ "$ENVIRONMENT_NAME" = "production" ]; then
             PLAYBOOK="playbooks/hermes/hermes-deploy-prod.yml"
           else
             PLAYBOOK="playbooks/hermes/hermes-deploy-staging.yml"
           fi
 
           ansible-playbook "$PLAYBOOK" \
-            -e hermes_version="${{ github.event.inputs.hermes_version }}"
+            -e "hermes_version=$HERMES_VERSION"
 
       - name: Cleanup
         if: always()
