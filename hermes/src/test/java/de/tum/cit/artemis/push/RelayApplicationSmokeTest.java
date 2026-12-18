@@ -6,6 +6,8 @@ import de.tum.cit.artemis.push.common.PushNotificationApiType;
 import de.tum.cit.artemis.push.firebase.FirebaseSendService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.info.BuildProperties;
@@ -200,6 +202,93 @@ class RelayApplicationSmokeTest {
                 .andReturn();
         mockMvc.perform(asyncDispatch(mvcResult))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void sendApnsRejectsOversizedTokenWithBadRequest() throws Exception {
+        assertSendApnsRejected("iv", "cipher", "a".repeat(513));
+    }
+
+    @Test
+    void sendApnsRejectsOversizedInitializationVectorWithBadRequest() throws Exception {
+        assertSendApnsRejected("a".repeat(129), "cipher", "token");
+    }
+
+    @Test
+    void sendApnsRejectsOversizedPayloadWithBadRequest() throws Exception {
+        assertSendApnsRejected("iv", "a".repeat(8193), "token");
+    }
+
+    @Test
+    void sendApnsAcceptsFieldsExactlyAtTheSizeLimits() throws Exception {
+        when(apnsSendService.send(any())).thenReturn(deferred(HttpStatus.OK));
+
+        MvcResult mvcResult = mockMvc.perform(post("/api/push_notification/send_apns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(apnsBody("a".repeat(128), "a".repeat(8192), "a".repeat(512))))
+                .andReturn();
+        mockMvc.perform(asyncDispatch(mvcResult))
+                .andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc/def", "../3/device/x", "abc?x=1", "abc#frag", "ab cd", "abc\\n", "tok%65n", "tökén"})
+    void sendApnsRejectsTokensWithCharactersOutsideTheDeviceTokenAlphabet(String token) throws Exception {
+        assertSendApnsRejected("iv", "cipher", token);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0123456789abcdefABCDEF", "dQw4w9WgXcQ:APA91b-_Hx.yz", "device-token_1"})
+    void sendApnsAcceptsApnsAndFcmTokenFormats(String token) throws Exception {
+        when(apnsSendService.send(any())).thenReturn(deferred(HttpStatus.OK));
+
+        MvcResult mvcResult = mockMvc.perform(post("/api/push_notification/send_apns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(apnsBody("iv", "cipher", token)))
+                .andReturn();
+        mockMvc.perform(asyncDispatch(mvcResult))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void sendFirebaseRejectsMoreThan500EntriesWithBadRequest() throws Exception {
+        String entry = """
+                {"initializationVector":"iv","payloadCipherText":"c","token":"t"}""";
+        String body = "{\"notificationRequest\":[" + String.join(",", java.util.Collections.nCopies(501, entry)) + "]}";
+
+        mockMvc.perform(post("/api/push_notification/send_firebase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(firebaseSendService);
+    }
+
+    @Test
+    void requestBodiesAboveTheConfiguredLimitAreRejectedWith413() throws Exception {
+        // 9 MB of otherwise well-formed JSON: it must be refused before it is read into memory.
+        String body = "{\"initializationVector\":\"iv\",\"payloadCipherText\":\"" + "a".repeat(9 * 1024 * 1024) + "\",\"token\":\"t\"}";
+
+        mockMvc.perform(post("/api/push_notification/send_apns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isContentTooLarge());
+
+        verifyNoInteractions(apnsSendService);
+    }
+
+    private void assertSendApnsRejected(String initializationVector, String payloadCipherText, String token) throws Exception {
+        mockMvc.perform(post("/api/push_notification/send_apns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(apnsBody(initializationVector, payloadCipherText, token)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(apnsSendService);
+    }
+
+    private static String apnsBody(String initializationVector, String payloadCipherText, String token) {
+        return "{\"initializationVector\":\"%s\",\"payloadCipherText\":\"%s\",\"token\":\"%s\",\"apiType\":\"IOS_V2\"}"
+                .formatted(initializationVector, payloadCipherText, token);
     }
 
     /** Builds an already-completed DeferredResult, mirroring what the (now asynchronous) send services return. */

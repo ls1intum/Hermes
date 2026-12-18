@@ -50,6 +50,15 @@ then run the container with `user: "10001:10001"` (commented out in `docker-comp
 
 Builds of `main` are published as `latest`, as `main` and, since the `sha-` tag was introduced, as an immutable `sha-<short commit>` tag. Deploy a `sha-...` tag to pin an exact build; to roll back, deploy the `sha-...` tag of the previous good build again. Only builds made after this tag was introduced have one.
 
+### Request limits
+
+The relay endpoints are not authenticated, so requests are bounded to keep a single request from holding an arbitrary amount of memory:
+
+- `initializationVector` at most 128 characters, `payloadCipherText` at most 8192, `token` at most 512 (APNs and FCM cap the whole payload at about 4 KB, so valid notifications are far below these limits).
+- `token` may only contain letters, digits and `- _ : .`, which covers both APNs (hexadecimal) and FCM tokens.
+- A Firebase batch holds at most 500 notifications.
+- The request body may be at most 8 MB, which fits the largest valid batch; larger requests are answered with `413`. Set `hermes.max-request-size` (`HERMES_MAX_REQUEST_SIZE`, e.g. `4MB`) to change it.
+
 ### Optional APNs settings
 
 All of these can also be set via environment variables (e.g. `apns.alert-priority` -> `APNS_ALERT_PRIORITY`); defaults are in `hermes/src/main/resources/application.properties`:
