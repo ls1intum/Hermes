@@ -234,6 +234,32 @@ class RelayApplicationSmokeTest {
                 .andExpect(status().isOk());
     }
 
+    // The relay is unauthenticated: whatever a caller sends and we reject must not be copied into our logs (device
+    // tokens are sensitive, and a payload of several MB would turn every rejected request into a log flood).
+    @Test
+    void rejectedRequestsAreLoggedWithoutTheRejectedValues() throws Exception {
+        String secretToken = "secret-token/rejected";
+        String hugePayload = "P".repeat(100_000);
+        ch.qos.logback.classic.Logger rootLogger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        rootLogger.addAppender(appender);
+        try {
+            mockMvc.perform(post("/api/push_notification/send_apns")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(apnsBody("iv", hugePayload, secretToken)))
+                    .andExpect(status().isBadRequest());
+        }
+        finally {
+            rootLogger.detachAppender(appender);
+        }
+
+        List<String> messages = appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage).toList();
+        assertThat(messages).anyMatch(message -> message.contains("payloadCipherText") && message.contains("token"));
+        assertThat(messages).noneMatch(message -> message.contains(secretToken) || message.contains("PPPPPPPPPP"));
+        assertThat(messages).allMatch(message -> message.length() < 1_000);
+    }
+
     @Test
     void sendFirebaseRejectsMissingBatchWithBadRequest() throws Exception {
         mockMvc.perform(post("/api/push_notification/send_firebase")
