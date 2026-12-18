@@ -1,6 +1,6 @@
 services:
   hermes:
-    image: ghcr.io/ls1intum/hermes:latest
+    image: ghcr.io/ls1intum/hermes:1.1.0
     container_name: hermes
     ports:
       - "17333:8080"
