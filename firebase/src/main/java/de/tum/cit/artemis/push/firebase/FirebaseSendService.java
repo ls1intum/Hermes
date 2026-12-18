@@ -3,6 +3,7 @@ package de.tum.cit.artemis.push.firebase;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
+import com.google.firebase.messaging.AndroidConfig;
 import com.google.firebase.messaging.BatchResponse;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingException;
@@ -52,6 +53,16 @@ public class FirebaseSendService implements SendService<List<NotificationRequest
      */
     private static final Set<MessagingErrorCode> PER_DEVICE_ERROR_CODES = Set.of(MessagingErrorCode.UNREGISTERED, MessagingErrorCode.INVALID_ARGUMENT);
 
+    private static final AndroidConfig.Priority DEFAULT_ANDROID_PRIORITY = AndroidConfig.Priority.HIGH;
+
+    // Delivery priority on Android: high = FCM attempts immediate delivery, also waking the device from Doze;
+    // normal = may be delayed until the device leaves Doze. Kept as a String so an invalid value can fall back to the
+    // default instead of failing the binding.
+    @Value("${firebase.android-priority:high}")
+    private String androidPriority = "high";
+
+    private AndroidConfig.Priority resolvedAndroidPriority = DEFAULT_ANDROID_PRIORITY;
+
     @Value("${firebase.workers:16}")
     private int workers;
 
@@ -88,7 +99,24 @@ public class FirebaseSendService implements SendService<List<NotificationRequest
 
     @PostConstruct
     public void init() {
+        resolvedAndroidPriority = resolveAndroidPriority(androidPriority);
         dispatcher = new BoundedSendExecutor("firebase", workers, queueCapacity, responseTimeoutMs, meterRegistry);
+    }
+
+    /**
+     * Falls back to the default for an unset/empty or invalid priority instead of failing, so a bad value (for example
+     * an empty environment variable) never takes the relay down or makes every send fail.
+     */
+    private static AndroidConfig.Priority resolveAndroidPriority(String value) {
+        String normalized = value == null ? "" : value.trim();
+        if (normalized.equalsIgnoreCase("high")) {
+            return AndroidConfig.Priority.HIGH;
+        }
+        if (normalized.equalsIgnoreCase("normal")) {
+            return AndroidConfig.Priority.NORMAL;
+        }
+        log.error("Invalid firebase.android-priority '{}' (must be high or normal); using high", value);
+        return DEFAULT_ANDROID_PRIORITY;
     }
 
     private static Optional<FirebaseApp> loadDefaultFirebaseApp() {
@@ -134,6 +162,7 @@ public class FirebaseSendService implements SendService<List<NotificationRequest
                                 .putData("payload", request.payloadCipherText())
                                 .putData("iv", request.initializationVector())
                                 .setToken(request.token())
+                                .setAndroidConfig(AndroidConfig.builder().setPriority(resolvedAndroidPriority).build())
                                 .build()
                 )
                 .toList();

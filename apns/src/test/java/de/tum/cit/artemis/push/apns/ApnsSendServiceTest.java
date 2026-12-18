@@ -20,6 +20,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -209,6 +211,7 @@ class ApnsSendServiceTest {
         assertThat(service.isHealthy()).isTrue();
         assertThat(header("apns-topic")).isEqualTo(EXPECTED_TOPIC);
         assertThat(header("apns-push-type")).isEqualToIgnoringCase("alert");
+        assertThat(header("apns-priority")).isEqualTo("10");
         assertThat(handlerFactory.lastPayload)
                 .contains("\"iv\":\"iv-123\"")
                 .contains("\"payload\":\"cipher-abc\"")
@@ -224,6 +227,7 @@ class ApnsSendServiceTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(header("apns-push-type")).isEqualToIgnoringCase("background");
+        assertThat(header("apns-priority")).isEqualTo("5");
         assertThat(handlerFactory.lastPayload)
                 .contains("\"iv\":\"iv-9\"")
                 .contains("\"payload\":\"cipher-9\"")
@@ -311,6 +315,25 @@ class ApnsSendServiceTest {
     }
 
     @Test
+    void injectsAlertPriorityTenByDefault() {
+        // A Spring context without apns.alert-priority, so the @Value default is injected as on startup (the other
+        // tests construct the service directly and only see the field initialiser). The system environment and
+        // properties are removed, so an exported APNS_ALERT_PRIORITY on the build machine cannot override the default.
+        new ApplicationContextRunner()
+                .withInitializer(context -> {
+                    var propertySources = context.getEnvironment().getPropertySources();
+                    propertySources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+                    propertySources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+                })
+                .withBean(ApnsSendService.class)
+                .run(context -> {
+                    ApnsSendService unconfiguredService = context.getBean(ApnsSendService.class);
+
+                    assertThat(ReflectionTestUtils.getField(unconfiguredService, "alertPriority")).isEqualTo(10);
+                });
+    }
+
+    @Test
     void invalidNotificationSettingsFallBackToTheDefaults() {
         ApnsSendService service = new ApnsSendService();
         ReflectionTestUtils.setField(service, "topic", " ");
@@ -322,7 +345,7 @@ class ApnsSendServiceTest {
 
         assertThat(ReflectionTestUtils.getField(service, "topic")).isEqualTo("de.tum.cit.ase.artemis");
         assertThat(ReflectionTestUtils.getField(service, "expirationDays")).isEqualTo(7);
-        assertThat(ReflectionTestUtils.getField(service, "alertPriority")).isEqualTo(5);
+        assertThat(ReflectionTestUtils.getField(service, "alertPriority")).isEqualTo(10);
     }
 
     @Test
