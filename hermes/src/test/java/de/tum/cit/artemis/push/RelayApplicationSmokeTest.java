@@ -173,20 +173,65 @@ class RelayApplicationSmokeTest {
         verifyNoInteractions(apnsSendService);
     }
 
+    // One malformed entry (e.g. a token a user registered with Artemis, which does not validate it) must not stop the
+    // other recipients of the same batch from being notified; previously FCM failed only that one message.
     @Test
-    void sendFirebaseRejectsInvalidBatchEntriesWithBadRequest() throws Exception {
+    void sendFirebaseDropsInvalidEntriesAndStillRelaysTheValidOnes() throws Exception {
+        when(firebaseSendService.send(anyList())).thenReturn(deferred(HttpStatus.OK));
         String body = """
                 {"notificationRequest":[
-                  {"initializationVector":"iv1","payloadCipherText":"c1","token":"t1"},
-                  {"initializationVector":"iv2","payloadCipherText":"c2","token":""}
-                ]}""";
+                  {"initializationVector":"iv1","payloadCipherText":"c1","token":"good1"},
+                  {"initializationVector":"iv2","payloadCipherText":"c2","token":""},
+                  {"initializationVector":"iv3","payloadCipherText":"c3","token":"bad token/with?chars"},
+                  {"initializationVector":"iv4","payloadCipherText":"c4","token":"%s"},
+                  {"initializationVector":"iv5","payloadCipherText":"%s","token":"oversizedPayload"},
+                  {"initializationVector":"%s","payloadCipherText":"c6","token":"oversizedIv"},
+                  {"payloadCipherText":"c7","token":"missingIv"},
+                  null,
+                  {"initializationVector":"iv8","payloadCipherText":"c8","token":"good2"}
+                ]}""".formatted("a".repeat(513), "a".repeat(4097), "a".repeat(129));
 
-        mockMvc.perform(post("/api/push_notification/send_firebase")
+        MvcResult mvcResult = mockMvc.perform(post("/api/push_notification/send_firebase")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
+                .andReturn();
+        mockMvc.perform(asyncDispatch(mvcResult))
+                .andExpect(status().isOk());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<NotificationRequest>> captor = ArgumentCaptor.forClass(List.class);
+        verify(firebaseSendService).send(captor.capture());
+        assertThat(captor.getValue()).extracting(NotificationRequest::token).containsExactly("good1", "good2");
+    }
+
+    @Test
+    void sendFirebaseRejectsABatchWithoutAnyValidEntryWithBadRequest() throws Exception {
+        String body = """
+                {"notificationRequest":[
+                  {"initializationVector":"iv1","payloadCipherText":"c1","token":""},
+                  {"initializationVector":"iv2","payloadCipherText":"c2","token":"bad token"}
+                ]}""";
+
+        MvcResult mvcResult = mockMvc.perform(post("/api/push_notification/send_firebase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andReturn();
+        mockMvc.perform(asyncDispatch(mvcResult))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(firebaseSendService);
+    }
+
+    @Test
+    void sendFirebaseAcceptsAnEmptyBatch() throws Exception {
+        when(firebaseSendService.send(anyList())).thenReturn(deferred(HttpStatus.OK));
+
+        MvcResult mvcResult = mockMvc.perform(post("/api/push_notification/send_firebase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"notificationRequest\":[]}"))
+                .andReturn();
+        mockMvc.perform(asyncDispatch(mvcResult))
+                .andExpect(status().isOk());
     }
 
     @Test

@@ -56,7 +56,7 @@ The relay endpoints are not authenticated, so requests are bounded to keep a sin
 
 - `initializationVector` at most 128 characters, `payloadCipherText` at most 4096, `token` at most 512 (APNs and FCM cap the whole payload at 4096 bytes, so no deliverable notification is rejected).
 - `token` may only contain letters, digits and `- _ : .`, which covers both APNs (hexadecimal) and FCM tokens.
-- A Firebase batch holds at most 500 notifications.
+- A Firebase batch holds at most 500 notifications. An entry in a batch that breaks the rules above is dropped and the remaining entries are relayed, so one malformed device token cannot stop the others from being notified (a batch without any valid entry is answered with `400`). A single APNs request that breaks them is answered with `400`.
 - The request body may be at most 4 MB, which fits the largest valid batch (about 2.5 MB); larger requests are answered with `413`. Set `hermes.max-request-size` (`HERMES_MAX_REQUEST_SIZE`, e.g. `8MB`) to change it.
 
 ### Optional APNs settings
