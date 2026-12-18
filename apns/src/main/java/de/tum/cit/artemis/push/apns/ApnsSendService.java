@@ -74,7 +74,7 @@ public class ApnsSendService implements SendService<NotificationRequest> {
 
     private static final int DEFAULT_EXPIRATION_DAYS = 7;
 
-    private static final int DEFAULT_ALERT_PRIORITY = 5;
+    private static final int DEFAULT_ALERT_PRIORITY = 10;
 
     @Value("${APNS_TOKEN_KEY_PATH:#{null}}")
     private String apnsTokenKeyPath;
@@ -124,7 +124,7 @@ public class ApnsSendService implements SendService<NotificationRequest> {
 
     // Delivery priority of visible (alert) notifications: 10 = immediately, 5 = power-considerate (may be delayed).
     // Background notifications must always use 5.
-    @Value("${apns.alert-priority:5}")
+    @Value("${apns.alert-priority:10}")
     private Integer alertPriority = DEFAULT_ALERT_PRIORITY;
 
     @Value("${apns.workers:50}")
@@ -187,8 +187,8 @@ public class ApnsSendService implements SendService<NotificationRequest> {
 
     /**
      * Falls back to the defaults for an unset/empty or invalid notification setting instead of failing. A bad value
-     * (for example an empty environment variable, or a priority Apple does not define) must degrade to the previous
-     * behaviour, never take the whole relay down or make every send fail.
+     * (for example an empty environment variable, or a priority Apple does not define) must degrade to the default,
+     * never take the whole relay down or make every send fail.
      */
     private void normalizeNotificationSettings() {
         if (topic == null || topic.isBlank()) {
