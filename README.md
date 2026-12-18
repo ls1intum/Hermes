@@ -54,10 +54,10 @@ Builds of `main` are published as `latest`, as `main` and, since the `sha-` tag 
 
 The relay endpoints are not authenticated, so requests are bounded to keep a single request from holding an arbitrary amount of memory:
 
-- `initializationVector` at most 128 characters, `payloadCipherText` at most 8192, `token` at most 512 (APNs and FCM cap the whole payload at about 4 KB, so valid notifications are far below these limits).
+- `initializationVector` at most 128 characters, `payloadCipherText` at most 4096, `token` at most 512 (APNs and FCM cap the whole payload at 4096 bytes, so no deliverable notification is rejected).
 - `token` may only contain letters, digits and `- _ : .`, which covers both APNs (hexadecimal) and FCM tokens.
 - A Firebase batch holds at most 500 notifications.
-- The request body may be at most 8 MB, which fits the largest valid batch; larger requests are answered with `413`. Set `hermes.max-request-size` (`HERMES_MAX_REQUEST_SIZE`, e.g. `4MB`) to change it.
+- The request body may be at most 4 MB, which fits the largest valid batch (about 2.5 MB); larger requests are answered with `413`. Set `hermes.max-request-size` (`HERMES_MAX_REQUEST_SIZE`, e.g. `8MB`) to change it.
 
 ### Optional APNs settings
 

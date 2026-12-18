@@ -27,15 +27,15 @@ import java.nio.charset.StandardCharsets;
  * <p>A declared {@code Content-Length} above the limit is answered with 413 before the body is read. A body that
  * declares no length (chunked transfer) is counted while it is read and fails once the limit is exceeded.
  *
- * <p>The default of 8 MB leaves room for the largest valid request, a batch of 500 notifications with maximum-size
- * fields (about 4.5 MB). Configure it with {@code hermes.max-request-size}.
+ * <p>The default of 4 MB leaves room for the largest valid request, a batch of 500 notifications with maximum-size
+ * fields (about 2.5 MB). Configure it with {@code hermes.max-request-size}.
  */
 @Component
 public class RequestSizeLimitFilter extends OncePerRequestFilter {
 
     private final long maxBytes;
 
-    public RequestSizeLimitFilter(@Value("${hermes.max-request-size:8MB}") DataSize maxRequestSize) {
+    public RequestSizeLimitFilter(@Value("${hermes.max-request-size:4MB}") DataSize maxRequestSize) {
         this.maxBytes = maxRequestSize.toBytes();
     }
 

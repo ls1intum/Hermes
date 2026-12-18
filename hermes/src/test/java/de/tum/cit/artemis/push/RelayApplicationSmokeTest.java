@@ -216,7 +216,7 @@ class RelayApplicationSmokeTest {
 
     @Test
     void sendApnsRejectsOversizedPayloadWithBadRequest() throws Exception {
-        assertSendApnsRejected("iv", "a".repeat(8193), "token");
+        assertSendApnsRejected("iv", "a".repeat(4097), "token");
     }
 
     @Test
@@ -225,7 +225,7 @@ class RelayApplicationSmokeTest {
 
         MvcResult mvcResult = mockMvc.perform(post("/api/push_notification/send_apns")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(apnsBody("a".repeat(128), "a".repeat(8192), "a".repeat(512))))
+                        .content(apnsBody("a".repeat(128), "a".repeat(4096), "a".repeat(512))))
                 .andReturn();
         mockMvc.perform(asyncDispatch(mvcResult))
                 .andExpect(status().isOk());
@@ -266,8 +266,8 @@ class RelayApplicationSmokeTest {
 
     @Test
     void requestBodiesAboveTheConfiguredLimitAreRejectedWith413() throws Exception {
-        // 9 MB of otherwise well-formed JSON: it must be refused before it is read into memory.
-        String body = "{\"initializationVector\":\"iv\",\"payloadCipherText\":\"" + "a".repeat(9 * 1024 * 1024) + "\",\"token\":\"t\"}";
+        // 5 MB of otherwise well-formed JSON, above the 4 MB default: it must be refused before it is read into memory.
+        String body = "{\"initializationVector\":\"iv\",\"payloadCipherText\":\"" + "a".repeat(5 * 1024 * 1024) + "\",\"token\":\"t\"}";
 
         mockMvc.perform(post("/api/push_notification/send_apns")
                         .contentType(MediaType.APPLICATION_JSON)
