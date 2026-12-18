@@ -4,7 +4,7 @@ COPY . .
 RUN ./gradlew hermes:bootJar --no-daemon \
     # Split the executable jar into the application jar and a lib/ directory: jdeps below needs the plain classpath,
     # and the runtime image starts without unpacking the fat jar on every boot.
-    && java -Djarmode=tools -jar hermes/build/libs/hermes-1.0.0.jar extract --destination /extracted
+    && java -Djarmode=tools -jar hermes/build/libs/hermes-1.1.0.jar extract --destination /extracted
 
 # The runtime uses Oracle JDK 25.0.5.1 until a Temurin 25 image with the same fixes is published.
 # The archive is pinned by version and verified against Oracle's published SHA-256 checksum.
@@ -32,7 +32,7 @@ RUN case "${TARGETARCH}" in \
 # loading (TLS/crypto providers, Netty's Unsafe access, JMX for metrics, DNS and Kerberos for the Google auth stack).
 FROM jdk AS jre
 COPY --from=builder /extracted /extracted
-RUN modules="$(/opt/java/jdk/bin/jdeps --ignore-missing-deps --multi-release 25 --print-module-deps --class-path '/extracted/lib/*' /extracted/hermes-1.0.0.jar)" \
+RUN modules="$(/opt/java/jdk/bin/jdeps --ignore-missing-deps --multi-release 25 --print-module-deps --class-path '/extracted/lib/*' /extracted/hermes-1.1.0.jar)" \
     && echo "Modules found by jdeps: ${modules}" \
     && /opt/java/jdk/bin/jlink \
         --add-modules "${modules},java.management,java.naming,java.net.http,java.security.jgss,java.security.sasl,java.sql,java.xml,jdk.crypto.cryptoki,jdk.management,jdk.naming.dns,jdk.security.auth,jdk.unsupported,jdk.zipfs" \
@@ -57,4 +57,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${SERVER_PORT:-8080} && printf 'GET /api/push_notification/alive HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
 
-ENTRYPOINT ["java", "-jar", "/app/hermes-1.0.0.jar"]
+ENTRYPOINT ["java", "-jar", "/app/hermes-1.1.0.jar"]
