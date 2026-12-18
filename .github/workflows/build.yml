@@ -5,6 +5,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+    # A release is a plain version tag such as 1.1.0 (no "v" prefix); it publishes the image tag of the same name.
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
 
 jobs:
   build-and-push-docker-image:
@@ -15,5 +17,8 @@ jobs:
       # (matches the image referenced in docker-compose.yml).
       image-name: ls1intum/hermes
       # Besides latest / <branch> / pr-<n>, also publish an immutable tag per commit (sha-<short commit>), so a
-      # deployment can be pinned to an exact build and rolled back to a previous one.
-      tags: type=sha
+      # deployment can be pinned to an exact build and rolled back to a previous one, and, when a version tag such as
+      # 1.1.0 is pushed, the image tag 1.1.0 (the semver rule produces nothing for branch and pull request builds).
+      tags: |
+        type=sha
+        type=semver,pattern={{version}}
