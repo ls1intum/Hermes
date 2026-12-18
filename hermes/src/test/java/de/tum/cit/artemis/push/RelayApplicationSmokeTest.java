@@ -4,12 +4,16 @@ import de.tum.cit.artemis.push.apns.ApnsSendService;
 import de.tum.cit.artemis.push.common.NotificationRequest;
 import de.tum.cit.artemis.push.common.PushNotificationApiType;
 import de.tum.cit.artemis.push.firebase.FirebaseSendService;
+import jakarta.servlet.ServletInputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.multipart.MultipartResolver;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,6 +25,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.context.request.async.DeferredResult;
 
+import java.io.BufferedReader;
+import java.io.UnsupportedEncodingException;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,6 +38,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -47,6 +54,9 @@ class RelayApplicationSmokeTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private ApplicationContext applicationContext;
 
     @MockitoBean
     private ApnsSendService apnsSendService;
@@ -275,6 +285,50 @@ class RelayApplicationSmokeTest {
                 .andExpect(status().isContentTooLarge());
 
         verifyNoInteractions(apnsSendService);
+    }
+
+    @Test
+    void requestSizeLimitAppliesBeforeAnyFilterReadsTheBody() throws Exception {
+        // Boot's form content filter reads the whole body of a PUT/PATCH/DELETE form request into a String. The size
+        // limit must therefore run first and refuse the request without ever touching the body stream.
+        BodyTouchTrackingRequest[] tracked = new BodyTouchTrackingRequest[1];
+
+        mockMvc.perform(put("/api/push_notification/alive")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .content("a=" + "b".repeat(5 * 1024 * 1024))
+                        .with(request -> tracked[0] = new BodyTouchTrackingRequest(request)))
+                .andExpect(status().isContentTooLarge());
+
+        assertThat(tracked[0].bodyTouched).as("the body stream must not be read before the size limit is enforced").isFalse();
+    }
+
+    @Test
+    void multipartParsingIsDisabled() {
+        assertThat(applicationContext.getBeansOfType(MultipartResolver.class)).isEmpty();
+    }
+
+    /** A request that records whether anything asked for its body stream or reader. */
+    private static final class BodyTouchTrackingRequest extends MockHttpServletRequest {
+
+        private boolean bodyTouched;
+
+        BodyTouchTrackingRequest(MockHttpServletRequest original) {
+            super(original.getServletContext(), original.getMethod(), original.getRequestURI());
+            setContentType(original.getContentType());
+            setContent(original.getContentAsByteArray());
+        }
+
+        @Override
+        public ServletInputStream getInputStream() {
+            bodyTouched = true;
+            return super.getInputStream();
+        }
+
+        @Override
+        public BufferedReader getReader() throws UnsupportedEncodingException {
+            bodyTouched = true;
+            return super.getReader();
+        }
     }
 
     private void assertSendApnsRejected(String initializationVector, String payloadCipherText, String token) throws Exception {

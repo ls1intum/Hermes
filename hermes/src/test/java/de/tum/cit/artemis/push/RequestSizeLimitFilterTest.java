@@ -56,7 +56,7 @@ class RequestSizeLimitFilterTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         assertThatThrownBy(() -> filter.doFilter(request, response, readingBody(new AtomicBoolean())))
-                .isInstanceOf(IOException.class)
+                .isInstanceOf(RequestBodyTooLargeException.class)
                 .hasMessageContaining("100");
     }
 

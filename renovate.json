@@ -4,5 +4,12 @@
     "config:recommended",
     "docker:pinDigests",
     "helpers:pinGitHubActionDigests"
+  ],
+  "packageRules": [
+    {
+      "description": "Every build of main publishes a new digest of this image, so pinning it would make Renovate open a PR for each build.",
+      "matchPackageNames": ["ghcr.io/ls1intum/hermes"],
+      "pinDigests": false
+    }
   ]
 }

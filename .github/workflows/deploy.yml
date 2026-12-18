@@ -18,6 +18,10 @@ on:
         type: string
         required: true
 
+# The workflow needs no GitHub API access beyond reading this repository.
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -97,6 +101,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 'ls1intum/artemis-ansible'
+          # The pip/galaxy installs below run third-party code; do not leave a token on disk for it.
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -114,6 +120,9 @@ jobs:
         env:
           ENVIRONMENT_NAME: ${{ github.event.inputs.environment_name }}
           HERMES_VERSION: ${{ github.event.inputs.hermes_version }}
+          # artemis-ansible's ansible.cfg sets host_key_checking = False, which makes Ansible pass
+          # -o StrictHostKeyChecking=no and override the host key pinning in ~/.ssh/config.
+          ANSIBLE_HOST_KEY_CHECKING: 'True'
         run: |
           # Select the playbook for the chosen environment
           if [ "$ENVIRONMENT_NAME" = "production" ]; then

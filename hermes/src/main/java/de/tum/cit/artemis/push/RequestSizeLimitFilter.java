@@ -8,6 +8,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.util.unit.DataSize;
@@ -25,12 +27,16 @@ import java.nio.charset.StandardCharsets;
  * reject it.
  *
  * <p>A declared {@code Content-Length} above the limit is answered with 413 before the body is read. A body that
- * declares no length (chunked transfer) is counted while it is read and fails once the limit is exceeded.
+ * declares no length (chunked transfer) is counted while it is read and fails with a
+ * {@link RequestBodyTooLargeException} once the limit is exceeded, which {@link RequestBodyTooLargeAdvice} maps to 413.
  *
  * <p>The default of 4 MB leaves room for the largest valid request, a batch of 500 notifications with maximum-size
  * fields (about 2.5 MB). Configure it with {@code hermes.max-request-size}.
  */
 @Component
+// Runs ahead of the other servlet filters. Boot's form content filter, for one, reads the entire body of a PUT, PATCH or
+// DELETE form request into a String, so the limit has to be enforced before it gets there.
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class RequestSizeLimitFilter extends OncePerRequestFilter {
 
     private final long maxBytes;
@@ -109,7 +115,7 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
         private void count(int bytes) throws IOException {
             count += bytes;
             if (count > maxBytes) {
-                throw new IOException("Request body exceeds the limit of " + maxBytes + " bytes");
+                throw new RequestBodyTooLargeException(maxBytes);
             }
         }
 
