@@ -48,7 +48,9 @@ then run the container with `user: "10001:10001"` (commented out in `docker-comp
 
 ### Image tags and rollback
 
-Builds of `main` are published as `latest`, as `main` and, since the `sha-` tag was introduced, as an immutable `sha-<short commit>` tag. Deploy a `sha-...` tag to pin an exact build; to roll back, deploy the `sha-...` tag of the previous good build again. Only builds made after this tag was introduced have one.
+Pushing a version tag such as `1.1.0` publishes the release image `ghcr.io/ls1intum/hermes:1.1.0`. Deploy a version tag instead of `latest`: `latest` moves with every build of `main`, so a restart or pull could pick up an unreleased change. To roll back, deploy the previous version tag again.
+
+Builds of `main` are also published as `latest`, as `main` and as an immutable `sha-<short commit>` tag, which pins an exact build between releases. Only builds made after the `sha-` tag was introduced have one.
 
 ### Request limits
 

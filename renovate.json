@@ -10,6 +10,11 @@
       "description": "Every build of main publishes a new digest of this image, so pinning it would make Renovate open a PR for each build.",
       "matchPackageNames": ["ghcr.io/ls1intum/hermes"],
       "pinDigests": false
+    },
+    {
+      "description": "The shared build workflow comes from our own organisation and is intentionally followed on its main branch, so it is not pinned to a commit.",
+      "matchPackageNames": ["ls1intum/.github"],
+      "pinDigests": false
     }
   ]
 }
