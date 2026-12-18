@@ -10,7 +10,7 @@ on:
 
 jobs:
   build-and-push-docker-image:
-    uses: ls1intum/.github/.github/workflows/build-and-push-docker-image.yml@main
+    uses: ls1intum/.github/.github/workflows/build-and-push-docker-image.yml@5f645f96873d8b8b3a9b2e52d06626c71377f7ac # main
     with:
       # Docker requires lowercase repository names; the workflow defaults to the repo name
       # "ls1intum/Hermes" (capital H), which is an invalid tag. Pin the lowercase image name
